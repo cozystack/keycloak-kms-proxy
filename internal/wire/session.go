@@ -147,7 +147,7 @@ func (s *Session) planWrite(a *rewrite.Analysis) (*rewrite.WritePlan, error) {
 	empty, cerr := s.emptyTable(a.Schema, a.Table)
 	switch {
 	case cerr != nil:
-		return nil, fmt.Errorf("%w; checking whether %s is empty failed: %v; %s", err, target, cerr, lenientHint)
+		return nil, fmt.Errorf("%w; checking whether %s is empty failed: %w; %s", err, target, cerr, lenientHint)
 	case !empty:
 		return nil, fmt.Errorf("%w; %s has rows; %s", err, target, lenientHint)
 	}

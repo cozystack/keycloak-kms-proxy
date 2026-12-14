@@ -195,6 +195,7 @@ func TestAnalyzeWriteTargetSchema(t *testing.T) {
 		{`DELETE FROM "KC"."CREDENTIAL" WHERE id = $1`, "KC", "CREDENTIAL"},
 		{`INSERT INTO kc.user_entity (id) VALUES ($1)`, "kc", "user_entity"},
 		{`UPDATE credential SET secret_data = 'x'`, "", "credential"},
+		{`UPDATE PUBLIC.CREDENTIAL SET SECRET_DATA = 'x'`, "public", "credential"},
 	}
 	for _, tc := range cases {
 		a, err := Analyze(tc.sql)

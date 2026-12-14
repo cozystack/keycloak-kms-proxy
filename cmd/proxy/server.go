@@ -85,6 +85,7 @@ func newServer(cfg *config.ProxyConfig, cipher *crypto.Cipher) (*server, error) 
 const (
 	scramSaltLen    = 16
 	scramIterations = 4096
+	probeTimeout    = 10 * time.Second
 )
 
 // listen binds the proxy's listen address. When TLSCertFile/TLSKeyFile are
@@ -242,12 +243,31 @@ func (s *server) handle(clientConn net.Conn) {
 		return
 	}
 
+	probeParams := downstreamParams(params, s.cfg.BackendUser)
+	session.SetEmptyTableChecker(func(schema, table string) (bool, error) {
+		return s.probeTableEmpty(probeParams, schema, table)
+	})
+
 	if err := wire.Relay(session, backend, frontend); err != nil {
 		metricRelayEnded.WithLabelValues("error").Inc()
 		log.Printf("relay for %s ended: %v", clientConn.RemoteAddr(), err)
 		return
 	}
 	metricRelayEnded.WithLabelValues("ok").Inc()
+}
+
+// probeTableEmpty checks over a short-lived backend connection whether a table
+// has no rows. The answer comes from the database, so every proxy replica
+// reaches the same decision.
+func (s *server) probeTableEmpty(params map[string]string, schema, table string) (bool, error) {
+	conn, err := wire.DialBackendTLS(s.cfg.BackendAddr, s.backendTLSConfig)
+	if err != nil {
+		return false, fmt.Errorf("dial backend %s: %w", s.cfg.BackendAddr, err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(probeTimeout))
+	scram := wire.NewScramClient(s.cfg.BackendUser, s.cfg.BackendPassword, nil)
+	return wire.ProbeTableEmpty(conn, params, scram, schema, table)
 }
 
 // connAdapter combines a read path (which may carry pushed-back startup bytes

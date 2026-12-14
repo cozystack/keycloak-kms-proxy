@@ -94,3 +94,22 @@ func TestNewServerDerivesVerifier(t *testing.T) {
 		t.Error("verifier lookup accepted an unknown user")
 	}
 }
+
+func TestProbeTableEmptyFailsClosedWhenBackendUnreachable(t *testing.T) {
+	t.Parallel()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	cfg := testProxyConfig()
+	cfg.BackendAddr = addr
+	srv := &server{cfg: cfg}
+	empty, err := srv.probeTableEmpty(map[string]string{"user": cfg.BackendUser}, "", "credential")
+	if err == nil || empty {
+		t.Fatalf("probeTableEmpty = %v, %v; want an error", empty, err)
+	}
+}
