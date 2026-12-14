@@ -63,12 +63,20 @@ var (
 		Name: "kkp_double_encrypted_total",
 		Help: "Decrypted values still carrying a ciphertext envelope (double-encrypted rows), by table/column.",
 	}, []string{"table", "column"})
+
+	// EmptyTablePassthrough counts UPDATE/DELETE statements the strict
+	// planner refused but the proxy forwarded because the target table was
+	// empty (Keycloak's Liquibase data migrations on a fresh database).
+	EmptyTablePassthrough = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "kkp_empty_table_passthrough_total",
+		Help: "Refused PII writes forwarded unencrypted because the target table was empty, by table.",
+	}, []string{"table"})
 )
 
 func init() {
 	prometheus.MustRegister(
 		DecryptTotal, DecryptFailures, EncryptTotal,
 		UnrecognizedPIISQL, KMSCallTotal, CiphertextPassthrough,
-		DoubleEncrypted,
+		DoubleEncrypted, EmptyTablePassthrough,
 	)
 }
