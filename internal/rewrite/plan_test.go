@@ -210,3 +210,19 @@ func TestPlanAttributeLiteralValueFailsLoud(t *testing.T) {
 		t.Fatalf("err=%v, want ErrUnencryptablePII", err)
 	}
 }
+
+func TestPlannerLenientCopy(t *testing.T) {
+	t.Parallel()
+
+	a, err := Analyze(`UPDATE credential SET credential_data = CONCAT('{', hash_iterations, '}') WHERE type = 'password'`)
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	strict := NewPlanner(config.Default())
+	if _, err := strict.Lenient().PlanWrite(a); err != nil {
+		t.Fatalf("Lenient().PlanWrite: %v", err)
+	}
+	if _, err := strict.PlanWrite(a); !errors.Is(err, ErrUnencryptablePII) {
+		t.Fatalf("strict planner after Lenient(): err=%v, want ErrUnencryptablePII", err)
+	}
+}

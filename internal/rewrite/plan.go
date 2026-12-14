@@ -109,6 +109,11 @@ func NewLenientPlanner(fields *config.FieldSet) *Planner {
 	return &Planner{fields: fields, lenient: true}
 }
 
+// Lenient returns a lenient copy of p, leaving p itself unchanged.
+func (p *Planner) Lenient() *Planner {
+	return &Planner{fields: p.fields, lenient: true}
+}
+
 // AAD returns the associated data binding a ciphertext to its column context.
 // Write and read paths must derive it identically for decryption to verify and
 // for deterministic search to match.

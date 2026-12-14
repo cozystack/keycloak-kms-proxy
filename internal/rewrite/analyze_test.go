@@ -184,3 +184,25 @@ func TestAnalyzeAllPerStatementSQL(t *testing.T) {
 		t.Errorf("tables = %q, %q", analyses[0].Table, analyses[1].Table)
 	}
 }
+
+func TestAnalyzeWriteTargetSchema(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		sql, schema, table string
+	}{
+		{`UPDATE public.credential SET secret_data = 'x'`, "public", "credential"},
+		{`DELETE FROM "KC"."CREDENTIAL" WHERE id = $1`, "KC", "CREDENTIAL"},
+		{`INSERT INTO kc.user_entity (id) VALUES ($1)`, "kc", "user_entity"},
+		{`UPDATE credential SET secret_data = 'x'`, "", "credential"},
+	}
+	for _, tc := range cases {
+		a, err := Analyze(tc.sql)
+		if err != nil {
+			t.Fatalf("Analyze(%q): %v", tc.sql, err)
+		}
+		if a.Schema != tc.schema || a.Table != tc.table {
+			t.Errorf("Analyze(%q): got %q.%q, want %q.%q", tc.sql, a.Schema, a.Table, tc.schema, tc.table)
+		}
+	}
+}
