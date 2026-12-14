@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"time"
 )
 
 // DialBackendTLS opens a TCP connection to addr, performs the PG in-band
@@ -15,9 +16,20 @@ import (
 // function returns an error — production must refuse plaintext when a TLS
 // config was supplied. Pass tlsConfig=nil to keep the legacy plaintext dial.
 func DialBackendTLS(addr string, tlsConfig *tls.Config) (net.Conn, error) {
-	c, err := net.Dial("tcp", addr)
+	return DialBackendTLSTimeout(addr, tlsConfig, 0)
+}
+
+// DialBackendTLSTimeout is DialBackendTLS bounded by timeout: it covers the
+// TCP connect, and the returned connection keeps a deadline of timeout from
+// the dial for the TLS negotiation and everything after it. Zero means no
+// bound.
+func DialBackendTLSTimeout(addr string, tlsConfig *tls.Config, timeout time.Duration) (net.Conn, error) {
+	c, err := (&net.Dialer{Timeout: timeout}).Dial("tcp", addr)
 	if err != nil {
 		return nil, err
+	}
+	if timeout > 0 {
+		_ = c.SetDeadline(time.Now().Add(timeout))
 	}
 	if tlsConfig == nil {
 		return c, nil

@@ -40,7 +40,8 @@ func ProbeTableEmpty(conn io.ReadWriter, params map[string]string, scram *ScramC
 }
 
 // awaitReady reads backend messages up to ReadyForQuery, collecting DataRows
-// and failing on an ErrorResponse.
+// and failing on an ErrorResponse or on any message a plain query does not
+// produce.
 func awaitReady(frontend *pgproto3.Frontend) ([]*pgproto3.DataRow, error) {
 	var rows []*pgproto3.DataRow
 	var backendErr error
@@ -61,6 +62,12 @@ func awaitReady(frontend *pgproto3.Frontend) ([]*pgproto3.DataRow, error) {
 			backendErr = fmt.Errorf("wire: backend error %s: %s", m.Code, m.Message)
 		case *pgproto3.ReadyForQuery:
 			return rows, backendErr
+		case *pgproto3.RowDescription, *pgproto3.CommandComplete, *pgproto3.NoticeResponse,
+			*pgproto3.ParameterStatus, *pgproto3.BackendKeyData:
+		default:
+			if backendErr == nil {
+				backendErr = fmt.Errorf("wire: unexpected backend message %T", m)
+			}
 		}
 	}
 }

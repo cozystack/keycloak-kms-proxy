@@ -91,3 +91,14 @@ func TestProbeTableBackendError(t *testing.T) {
 		t.Fatalf("ProbeTableEmpty err = %v, want the backend error", err)
 	}
 }
+
+func TestProbeTableUnexpectedMessage(t *testing.T) {
+	t.Parallel()
+
+	_, err := runProbe(t, "", "credential",
+		`SELECT NOT EXISTS (SELECT 1 FROM "credential")`,
+		&pgproto3.CopyInResponse{})
+	if err == nil || !strings.Contains(err.Error(), "unexpected") {
+		t.Fatalf("ProbeTableEmpty err = %v, want an unexpected-message error", err)
+	}
+}
