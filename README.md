@@ -47,7 +47,7 @@ Tagged releases publish a container image to `ghcr.io/cozystack/keycloak-kms-pro
 | `KKP_VAULT_TOKEN` | static Vault token auth (mutually exclusive with the AppRole / Kubernetes options) |
 | `KKP_DEKSET_FILE` | path to a JSON-encoded wrapped DEK set (lets the proxy and the backfill tool share a key) |
 | `KKP_FIELDS` | `disabled`, `email-only`, or empty for the full default set |
-| `KKP_LENIENT` | `true` downgrades fail-loud rules to passthrough — required for the Keycloak Liquibase bootstrap window only, must be off in steady state |
+| `KKP_LENIENT` | `true` downgrades fail-loud rules to passthrough — needed only to migrate a database created before Keycloak 8 (fresh installs pass the Liquibase bootstrap in strict mode, see runbook §7), must be off in steady state |
 | `KKP_TLS_CERT_FILE` / `KKP_TLS_KEY_FILE` | PEM cert + key for TLS termination on the listener |
 | `KKP_METRICS_ADDR` | optional Prometheus `/metrics` address (e.g. `:9090`) |
 

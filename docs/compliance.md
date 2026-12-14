@@ -84,8 +84,7 @@ These are honest gaps for the customer review:
 Before signing off on this proxy for a regulated deployment, confirm:
 
 - [ ] Vault Transit is the KMS in use (not the static-KEK Secret).
-- [ ] `KKP_LENIENT=false` is in effect after Liquibase bootstrap
-  (runbook §7).
+- [ ] `KKP_LENIENT=false` is in effect (runbook §7).
 - [ ] TLS terminates on both legs.
 - [ ] Backups of the wrapped DEK set live in a different custody chain
   than the CNPG backups (threat model T6).
