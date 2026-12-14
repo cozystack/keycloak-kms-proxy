@@ -179,5 +179,7 @@ func TestAuthenticateDownstreamWrongPassword(t *testing.T) {
 	if _, err := AuthenticateDownstream(proxyConn, map[string]string{"user": "proxy"}, client); err == nil {
 		t.Fatal("AuthenticateDownstream accepted a wrong password")
 	}
-	<-srvDone
+	if err := <-srvDone; err == nil {
+		t.Error("mock CNPG server accepted a wrong password")
+	}
 }
