@@ -36,9 +36,8 @@ type ProxyConfig struct {
 	// Fields is the encrypted field set.
 	Fields *FieldSet
 	// Lenient downgrades the rewrite fail-loud rules to passthrough, so
-	// historical Liquibase data-migration UPDATEs (CONCAT expressions writing
-	// PII columns) can run during the Keycloak bootstrap window. Must be
-	// turned off in steady state.
+	// Liquibase data migrations that compute PII columns in SQL can run over
+	// existing rows. Must be turned off in steady state.
 	Lenient bool
 	// DEKSetFile is the path to a JSON-encoded kms.DEKSet (wrapped DEKs). When
 	// set, the proxy loads it at startup instead of minting an ephemeral one;

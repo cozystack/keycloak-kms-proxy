@@ -180,7 +180,9 @@ cannot store anything, so the proxy forwards it and logs:
 kkp: WARN rewrite: PII value is not a bound parameter: CREDENTIAL.CREDENTIAL_DATA written as a literal; passing UPDATE through unencrypted because public.credential is empty
 ```
 
-and increments `kkp_empty_table_passthrough_total{table="CREDENTIAL"}`.
+and increments `kkp_empty_table_passthrough_total{table="CREDENTIAL"}`
+(`kkp_empty_table_probes_total{outcome}` counts every check). The
+operator guide's "Fresh install" section lists when the check is skipped.
 The decision comes from the database, so it holds with any number of
 proxy replicas. `KKP_LENIENT` stays `false`.
 
@@ -192,7 +194,7 @@ The proxy log names the table and points here:
 relay for <ip> ended: wire: prepare "": rewrite: PII value is not a bound parameter: CREDENTIAL.CREDENTIAL_DATA written as a literal; public.credential has rows; if this is a Keycloak database migration over existing rows, see docs/runbook.md §7 (KKP_LENIENT)
 ```
 
-Up to Keycloak 26.x only the 8.0.0 changesets write PII columns this way,
+As of Keycloak 26.8.2 only the 8.0.0 changesets write PII columns this way,
 so this happens only when a database created before Keycloak 8 is upgraded
 through the proxy. Such a migration writes the computed values in
 plaintext, so run it leniently and encrypt afterwards:

@@ -89,10 +89,10 @@ func (wp *WritePlan) IsEmpty() bool {
 // Planner maps parsed statements to encryption plans against a field set.
 // When lenient is true the fail-loud rules become passthroughs: a PII column
 // written or filtered with a non-parameter value (a literal or expression) is
-// forwarded unencrypted instead of refusing the statement. This is needed to
-// let historical Liquibase data-migration UPDATEs run on a fresh database
-// (they target rows that do not exist yet) and must be turned off in steady
-// state.
+// forwarded unencrypted instead of refusing the statement. Process-wide
+// leniency (KKP_LENIENT) is for Liquibase data migrations over existing rows
+// and must be off in steady state; the wire layer applies it per statement
+// when the target table is empty.
 type Planner struct {
 	fields  *config.FieldSet
 	lenient bool
@@ -104,7 +104,7 @@ func NewPlanner(fields *config.FieldSet) *Planner {
 }
 
 // NewLenientPlanner returns a Planner whose fail-loud rules become
-// passthroughs, for Keycloak's Liquibase bootstrap window.
+// passthroughs.
 func NewLenientPlanner(fields *config.FieldSet) *Planner {
 	return &Planner{fields: fields, lenient: true}
 }

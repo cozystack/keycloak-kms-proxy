@@ -81,8 +81,7 @@ func TestLenientPlannerPassesThroughLiteralPII(t *testing.T) {
 
 	// A Liquibase historical UPDATE writes CREDENTIAL.CREDENTIAL_DATA with a
 	// CONCAT() expression (no bound parameter). The strict planner refuses;
-	// the lenient planner passes it through (no encryption applied), as
-	// needed during the Keycloak bootstrap window.
+	// the lenient planner passes it through (no encryption applied).
 	sql := `UPDATE credential SET credential_data = 'literal-json', secret_data = 'literal-secret' WHERE type = 'password'`
 	a, err := Analyze(sql)
 	if err != nil {

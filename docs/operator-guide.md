@@ -199,6 +199,18 @@ warnings and a non-zero `kkp_empty_table_passthrough_total` during the
 first start only. The backend user needs `SELECT` on Keycloak's tables
 for this check, which it already has to serve Keycloak.
 
+The check runs on a separate backend connection (`application_name`
+`kkp-probe`, 5s overall timeout, `lock_timeout=1s`) and sees only
+committed rows, so the proxy does not apply it:
+
+- to named prepared statements (Liquibase uses unnamed ones, and the
+  recommended `prepareThreshold=0` keeps Keycloak on unnamed ones too);
+- when the client's open transaction has already written the table;
+- to an unqualified table after the session changed `search_path` in a
+  way other than `SET [SESSION] search_path`/`RESET search_path`.
+
+In those cases the statement is refused as before.
+
 Upgrading an existing Keycloak needs no special handling either, unless
 the database predates Keycloak 8 (runbook §7).
 
