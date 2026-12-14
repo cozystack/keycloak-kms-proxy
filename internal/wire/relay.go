@@ -68,6 +68,9 @@ func (s *Session) observeFrontend(msg pgproto3.FrontendMessage) error {
 	case *pgproto3.Describe:
 		s.OnDescribe(m)
 	case *pgproto3.Execute:
+		if err := s.checkFallbackExecute(m); err != nil {
+			return err
+		}
 		s.OnExecute(m)
 	case *pgproto3.Sync:
 		s.OnSync()
@@ -103,6 +106,7 @@ func (s *Session) observeBackend(msg pgproto3.BackendMessage) error {
 		s.OnErrorResponse()
 	case *pgproto3.ReadyForQuery:
 		s.OnReadyForQuery()
+		s.onTxStatus(m.TxStatus)
 	}
 	return nil
 }

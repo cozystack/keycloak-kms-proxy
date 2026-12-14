@@ -1,7 +1,6 @@
 package wire
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -44,6 +43,9 @@ type PreparedStatement struct {
 	SQL       string
 	Analysis  *rewrite.Analysis
 	WritePlan *rewrite.WritePlan
+	// EmptyTableFallback names the table whose emptiness let a refused
+	// write through; empty for a statement planned normally.
+	EmptyTableFallback string
 	// Columns caches the result-set column names learned from the backend's
 	// RowDescription (statement or portal Describe). pgjdbc describes a
 	// statement once and afterwards binds/executes it with no further
@@ -72,6 +74,7 @@ type Session struct {
 	planner    *rewrite.Planner
 	cipher     *crypto.Cipher
 	emptyTable EmptyTableChecker
+	tx         txState
 	statements map[string]*PreparedStatement
 	portals    map[string]*Portal
 	execQueue  []*Portal
@@ -112,50 +115,6 @@ func NewSession(planner *rewrite.Planner, cipher *crypto.Cipher) *Session {
 	}
 }
 
-// EmptyTableChecker reports whether a backend table currently holds no rows.
-// schema is empty when the statement left the table unqualified.
-type EmptyTableChecker func(schema, table string) (bool, error)
-
-// SetEmptyTableChecker lets the session pass through an UPDATE or DELETE the
-// strict planner refuses when its target table is empty: such a statement
-// cannot store a value, encrypted or not. This is what Keycloak's Liquibase
-// data migrations look like on a fresh database.
-func (s *Session) SetEmptyTableChecker(check EmptyTableChecker) {
-	s.emptyTable = check
-}
-
-const lenientHint = "if this is a Keycloak database migration over existing rows, see docs/runbook.md §7 (KKP_LENIENT)"
-
-// planWrite plans a statement strictly, falling back to a lenient plan for a
-// refused UPDATE or DELETE whose target table is empty. Bound PII parameters
-// in such a statement are still encrypted.
-func (s *Session) planWrite(a *rewrite.Analysis) (*rewrite.WritePlan, error) {
-	plan, err := s.planner.PlanWrite(a)
-	if err == nil {
-		return plan, nil
-	}
-	if !errors.Is(err, rewrite.ErrUnencryptablePII) && !errors.Is(err, rewrite.ErrUnsearchablePII) {
-		return nil, err
-	}
-	if (a.Kind != rewrite.KindUpdate && a.Kind != rewrite.KindDelete) || s.emptyTable == nil || a.Table == "" {
-		return nil, fmt.Errorf("%w; %s", err, lenientHint)
-	}
-	target := a.Table
-	if a.Schema != "" {
-		target = a.Schema + "." + a.Table
-	}
-	empty, cerr := s.emptyTable(a.Schema, a.Table)
-	switch {
-	case cerr != nil:
-		return nil, fmt.Errorf("%w; checking whether %s is empty failed: %w; %s", err, target, cerr, lenientHint)
-	case !empty:
-		return nil, fmt.Errorf("%w; %s has rows; %s", err, target, lenientHint)
-	}
-	observe.EmptyTablePassthrough.WithLabelValues(strings.ToUpper(a.Table)).Inc()
-	log.Printf("kkp: WARN %v; passing %s through unencrypted because %s is empty", err, a.Kind, target)
-	return s.planner.Lenient().PlanWrite(a)
-}
-
 // OnParse records a prepared statement and its encryption plans. A statement
 // whose SQL cannot be parsed is recorded as passthrough (no analysis). A
 // statement that touches PII in a way the proxy cannot transform returns a
@@ -166,7 +125,7 @@ func (s *Session) OnParse(p *pgproto3.Parse) error {
 	ps := &PreparedStatement{Name: p.Name, SQL: p.Query}
 
 	if a, err := rewrite.Analyze(p.Query); err == nil {
-		plan, perr := s.planWrite(a)
+		plan, fallback, perr := s.planWrite(a, p.Name != "")
 		if perr != nil {
 			debugf("kkp: parse %q FAIL plan: kind=%v table=%q err=%v sql=%q", p.Name, a.Kind, a.Table, perr, truncate(p.Query))
 			return fmt.Errorf("wire: prepare %q: %w", p.Name, perr)
@@ -174,6 +133,7 @@ func (s *Session) OnParse(p *pgproto3.Parse) error {
 		debugf("kkp: parse %q kind=%v table=%q writeParams=%d sql=%q", p.Name, a.Kind, a.Table, len(plan.Params), truncate(p.Query))
 		ps.Analysis = a
 		ps.WritePlan = plan
+		ps.EmptyTableFallback = fallback
 
 		if len(plan.BlindIndexFilters) > 0 {
 			mapping := make(map[string]string, len(plan.BlindIndexFilters))
@@ -220,6 +180,9 @@ func (s *Session) OnBind(b *pgproto3.Bind) {
 func (s *Session) OnExecute(e *pgproto3.Execute) {
 	if p, ok := s.portals[e.Portal]; ok {
 		s.execQueue = append(s.execQueue, p)
+		if p.Stmt != nil {
+			s.noteStatement(p.Stmt.SQL, p.Stmt.Analysis, p.Stmt.EmptyTableFallback != "")
+		}
 	}
 }
 
@@ -263,9 +226,10 @@ func (s *Session) OnQuery(q *pgproto3.Query) error {
 		// answers with a single result cycle (or EmptyQueryResponse).
 		debugf("kkp: query passthrough (stmts=%d, err=%v) sql=%q", len(analyses), err, truncate(q.String))
 		s.execQueue = append(s.execQueue, &Portal{Name: simplePortalName, Stmt: &PreparedStatement{SQL: q.String}})
+		s.noteStatement(q.String, nil, false)
 	default:
 		for _, a := range analyses {
-			plan, perr := s.planWrite(a)
+			plan, fallback, perr := s.planWrite(a, false)
 			if perr != nil {
 				debugf("kkp: query FAIL plan: kind=%v table=%q err=%v sql=%q", a.Kind, a.Table, perr, truncate(a.SQL))
 				return fmt.Errorf("wire: simple query: %w", perr)
@@ -275,8 +239,9 @@ func (s *Session) OnQuery(q *pgproto3.Query) error {
 			// logging and the PII heuristics do not see its neighbours.
 			s.execQueue = append(s.execQueue, &Portal{
 				Name: simplePortalName,
-				Stmt: &PreparedStatement{SQL: a.SQL, Analysis: a, WritePlan: plan},
+				Stmt: &PreparedStatement{SQL: a.SQL, Analysis: a, WritePlan: plan, EmptyTableFallback: fallback},
 			})
+			s.noteStatement(a.SQL, a, fallback != "")
 		}
 	}
 	s.OnSync()

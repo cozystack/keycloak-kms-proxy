@@ -71,12 +71,19 @@ var (
 		Name: "kkp_empty_table_passthrough_total",
 		Help: "Refused PII writes forwarded unencrypted because the target table was empty, by table.",
 	}, []string{"table"})
+
+	// EmptyTableProbes counts backend emptiness checks behind
+	// EmptyTablePassthrough, by outcome (empty, rows, error).
+	EmptyTableProbes = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "kkp_empty_table_probes_total",
+		Help: "Backend checks of whether a refused write's target table is empty, by outcome.",
+	}, []string{"outcome"})
 )
 
 func init() {
 	prometheus.MustRegister(
 		DecryptTotal, DecryptFailures, EncryptTotal,
 		UnrecognizedPIISQL, KMSCallTotal, CiphertextPassthrough,
-		DoubleEncrypted, EmptyTablePassthrough,
+		DoubleEncrypted, EmptyTablePassthrough, EmptyTableProbes,
 	)
 }
