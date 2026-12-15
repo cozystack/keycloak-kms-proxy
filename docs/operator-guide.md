@@ -192,24 +192,33 @@ The two non-obvious bits:
 Keycloak can start on an empty database through a strict proxy
 (`KKP_LENIENT=false`); no bootstrap window has to be opened and closed.
 Liquibase changesets that compute PII columns in SQL are refused by the
-strict planner, but when such a statement is an `UPDATE` or `DELETE` on a
-table that has no rows, the proxy verifies that against CNPG and forwards
-it. Expect a few `passing UPDATE through unencrypted because … is empty`
-warnings and a non-zero `kkp_empty_table_passthrough_total` during the
-first start only. The backend user needs `SELECT` on Keycloak's tables
-for this check, which it already has to serve Keycloak.
+strict planner. When such a statement is an `UPDATE` or `DELETE` on a
+table that has no committed rows, the proxy confirms that against CNPG and
+forwards the statement rewritten to `WHERE false AND (<original
+condition>)`. On an empty table that changes nothing the statement would
+have done, and no row committed by anyone after the check can be reached,
+so the fallback never stores a value. Expect a few `forwarding UPDATE as
+a no-op because … is empty` warnings and a non-zero
+`kkp_empty_table_passthrough_total` during the first start only. The
+backend user needs `SELECT` on Keycloak's tables for this check, which it
+already has to serve Keycloak.
 
 The check runs on a separate backend connection (`application_name`
-`kkp-probe`, 5s overall timeout, `lock_timeout=1s`) and sees only
-committed rows, so the proxy does not apply it:
+`kkp-probe`, 5s overall timeout, `lock_timeout=1s`). Because a no-op over
+rows the statement was meant to change would silently skip a migration,
+the proxy refuses instead of applying the fallback:
 
 - to named prepared statements (Liquibase uses unnamed ones, and the
-  recommended `prepareThreshold=0` keeps Keycloak on unnamed ones too);
-- when the client's open transaction has already written the table;
-- to an unqualified table after the session changed `search_path` in a
-  way other than `SET [SESSION] search_path`/`RESET search_path`.
-
-In those cases the statement is refused as before.
+  recommended `prepareThreshold=0` keeps Keycloak on unnamed ones too),
+  multi-statement simple queries, and statements with a `WITH` clause;
+- when the client's open transaction has already written the table with
+  a statement the proxy saw (writes made by functions or triggers are
+  invisible to it);
+- to an unqualified table when the proxy cannot tell how it resolves:
+  after `SET SCHEMA`, `SET ROLE`, `SET SESSION AUTHORIZATION`,
+  `SET LOCAL search_path`, or a `search_path` change inside a transaction;
+- at `Execute`, when the transaction the check ran in has ended, the
+  transaction has since written the table, or `search_path` has changed.
 
 Upgrading an existing Keycloak needs no special handling either, unless
 the database predates Keycloak 8 (runbook §7).

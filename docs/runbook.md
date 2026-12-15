@@ -173,11 +173,11 @@ strict planner cannot encrypt such a value and refuses the statement.
 
 **Fresh install — nothing to do.** When the strict planner refuses an
 `UPDATE` or `DELETE`, the proxy asks CNPG over a short-lived connection
-whether the target table has any rows. An empty table means the statement
-cannot store anything, so the proxy forwards it and logs:
+whether the target table has any rows. On an empty table it forwards the
+statement rewritten to match no rows, which stores nothing, and logs:
 
 ```text
-kkp: WARN rewrite: PII value is not a bound parameter: CREDENTIAL.CREDENTIAL_DATA written as a literal; passing UPDATE through unencrypted because public.credential is empty
+kkp: WARN rewrite: PII value is not a bound parameter: CREDENTIAL.CREDENTIAL_DATA written as a literal; forwarding UPDATE as a no-op because public.credential is empty
 ```
 
 and increments `kkp_empty_table_passthrough_total{table="CREDENTIAL"}`
