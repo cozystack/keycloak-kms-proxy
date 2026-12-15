@@ -19,18 +19,19 @@ func DialBackendTLS(addr string, tlsConfig *tls.Config) (net.Conn, error) {
 	return DialBackendTLSTimeout(addr, tlsConfig, 0)
 }
 
-// DialBackendTLSTimeout is DialBackendTLS bounded by timeout: it covers the
-// TCP connect, and the returned connection keeps a deadline of timeout from
-// the dial for the TLS negotiation and everything after it. Zero means no
-// bound.
+// DialBackendTLSTimeout is DialBackendTLS bounded by timeout: one deadline,
+// fixed before the TCP connect, covers the connect, the TLS negotiation and
+// everything done on the returned connection. Zero means no bound.
 func DialBackendTLSTimeout(addr string, tlsConfig *tls.Config, timeout time.Duration) (net.Conn, error) {
-	c, err := (&net.Dialer{Timeout: timeout}).Dial("tcp", addr)
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	c, err := (&net.Dialer{Deadline: deadline}).Dial("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	if timeout > 0 {
-		_ = c.SetDeadline(time.Now().Add(timeout))
-	}
+	_ = c.SetDeadline(deadline)
 	if tlsConfig == nil {
 		return c, nil
 	}
