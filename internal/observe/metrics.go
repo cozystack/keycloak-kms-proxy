@@ -65,11 +65,12 @@ var (
 	}, []string{"table", "column"})
 
 	// EmptyTablePassthrough counts UPDATE/DELETE statements the strict
-	// planner refused but the proxy forwarded because the target table was
-	// empty (Keycloak's Liquibase data migrations on a fresh database).
+	// planner refused but the proxy forwarded as a no-op because the target
+	// table was empty (Keycloak's Liquibase data migrations on a fresh
+	// database).
 	EmptyTablePassthrough = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "kkp_empty_table_passthrough_total",
-		Help: "Refused PII writes forwarded unencrypted because the target table was empty, by table.",
+		Help: "Refused PII writes forwarded as a no-op because the target table was empty, by table.",
 	}, []string{"table"})
 
 	// EmptyTableProbes counts backend emptiness checks behind

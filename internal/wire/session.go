@@ -43,9 +43,9 @@ type PreparedStatement struct {
 	SQL       string
 	Analysis  *rewrite.Analysis
 	WritePlan *rewrite.WritePlan
-	// EmptyTableFallback names the table whose emptiness let a refused
-	// write through; empty for a statement planned normally.
-	EmptyTableFallback string
+	// Fallback is set when the statement is forwarded as a no-op under the
+	// empty-table fallback.
+	Fallback *FallbackGrant
 	// Columns caches the result-set column names learned from the backend's
 	// RowDescription (statement or portal Describe). pgjdbc describes a
 	// statement once and afterwards binds/executes it with no further
@@ -125,7 +125,11 @@ func (s *Session) OnParse(p *pgproto3.Parse) error {
 	ps := &PreparedStatement{Name: p.Name, SQL: p.Query}
 
 	if a, err := rewrite.Analyze(p.Query); err == nil {
-		plan, fallback, perr := s.planWrite(a, p.Name != "")
+		noFallback := ""
+		if p.Name != "" {
+			noFallback = "named statements get no empty-table fallback"
+		}
+		plan, grant, perr := s.planWrite(a, p.Query, noFallback)
 		if perr != nil {
 			debugf("kkp: parse %q FAIL plan: kind=%v table=%q err=%v sql=%q", p.Name, a.Kind, a.Table, perr, truncate(p.Query))
 			return fmt.Errorf("wire: prepare %q: %w", p.Name, perr)
@@ -133,7 +137,11 @@ func (s *Session) OnParse(p *pgproto3.Parse) error {
 		debugf("kkp: parse %q kind=%v table=%q writeParams=%d sql=%q", p.Name, a.Kind, a.Table, len(plan.Params), truncate(p.Query))
 		ps.Analysis = a
 		ps.WritePlan = plan
-		ps.EmptyTableFallback = fallback
+		if grant != nil {
+			ps.Fallback = grant
+			p.Query = grant.sql
+			ps.SQL = grant.sql
+		}
 
 		if len(plan.BlindIndexFilters) > 0 {
 			mapping := make(map[string]string, len(plan.BlindIndexFilters))
@@ -181,7 +189,7 @@ func (s *Session) OnExecute(e *pgproto3.Execute) {
 	if p, ok := s.portals[e.Portal]; ok {
 		s.execQueue = append(s.execQueue, p)
 		if p.Stmt != nil {
-			s.noteStatement(p.Stmt.SQL, p.Stmt.Analysis, p.Stmt.EmptyTableFallback != "")
+			s.noteStatement(p.Stmt.SQL, p.Stmt.Analysis, p.Stmt.Fallback != nil)
 		}
 	}
 }
@@ -229,7 +237,11 @@ func (s *Session) OnQuery(q *pgproto3.Query) error {
 		s.noteStatement(q.String, nil, false)
 	default:
 		for _, a := range analyses {
-			plan, fallback, perr := s.planWrite(a, false)
+			noFallback := ""
+			if len(analyses) > 1 {
+				noFallback = "multi-statement queries get no empty-table fallback"
+			}
+			plan, grant, perr := s.planWrite(a, a.SQL, noFallback)
 			if perr != nil {
 				debugf("kkp: query FAIL plan: kind=%v table=%q err=%v sql=%q", a.Kind, a.Table, perr, truncate(a.SQL))
 				return fmt.Errorf("wire: simple query: %w", perr)
@@ -239,9 +251,12 @@ func (s *Session) OnQuery(q *pgproto3.Query) error {
 			// logging and the PII heuristics do not see its neighbours.
 			s.execQueue = append(s.execQueue, &Portal{
 				Name: simplePortalName,
-				Stmt: &PreparedStatement{SQL: a.SQL, Analysis: a, WritePlan: plan, EmptyTableFallback: fallback},
+				Stmt: &PreparedStatement{SQL: a.SQL, Analysis: a, WritePlan: plan, Fallback: grant},
 			})
-			s.noteStatement(a.SQL, a, fallback != "")
+			if grant != nil {
+				q.String = grant.sql
+			}
+			s.noteStatement(a.SQL, a, grant != nil)
 		}
 	}
 	s.OnSync()
