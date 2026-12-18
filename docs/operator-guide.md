@@ -63,8 +63,7 @@ Required for this shape:
   CNPG `*-ca` Secret + the read-write Service DNS.
 - `KKP_TLS_CERT_FILE`/`KKP_TLS_KEY_FILE` for the listener side
   (cert-manager `Issuer` recommended).
-- `KKP_LENIENT=false` after the Liquibase bootstrap window
-  (runbook §7).
+- `KKP_LENIENT=false`, including for a fresh install (runbook §7).
 - `KKP_HEALTH_ADDR=:8081` + `livenessProbe`/`readinessProbe`.
 - `KKP_METRICS_ADDR=:9090` wired into the customer's Prometheus.
 
@@ -156,7 +155,7 @@ The list, with a brief intent for each:
 | `KKP_UPSTREAM_USER` / `KKP_UPSTREAM_PASSWORD` | The SCRAM verifier the proxy presents to Keycloak |
 | `KKP_BACKEND_USER` / `KKP_BACKEND_PASSWORD` | The SCRAM credential the proxy uses against CNPG |
 | `KKP_FIELDS` | `""` (default set), `disabled`, `email-only`, `email-only-blind-index` |
-| `KKP_LENIENT` | `true` for bootstrap; **must be `false` in production** |
+| `KKP_LENIENT` | `false` (default). `true` only while Keycloak migrates a database created before Keycloak 8 (runbook §7); **must be `false` in production** |
 | `KKP_KEK` | Static KMS — dev only |
 | `KKP_DEKSET_FILE` | Path to the wrapped DEK set (required so DEK survives restarts) |
 | `KKP_VAULT_ADDR` / `KKP_VAULT_KEY_NAME` / `KKP_VAULT_MOUNT` | Vault Transit KMS — production default |
@@ -187,6 +186,42 @@ The two non-obvious bits:
 
 `KC_DB_USERNAME`/`KC_DB_PASSWORD` must match `KKP_UPSTREAM_USER`/
 `KKP_UPSTREAM_PASSWORD` — that's the credential the proxy verifies.
+
+## Fresh install
+
+Keycloak can start on an empty database through a strict proxy
+(`KKP_LENIENT=false`); no bootstrap window has to be opened and closed.
+Liquibase changesets that compute PII columns in SQL are refused by the
+strict planner. When such a statement is an `UPDATE` or `DELETE` on a
+table that has no committed rows, the proxy confirms that against CNPG and
+forwards the statement rewritten to `WHERE false AND (<original
+condition>)`. On an empty table that changes nothing the statement would
+have done, and no row committed by anyone after the check can be reached,
+so the fallback never stores a value. Expect a few `forwarding UPDATE as
+a no-op because … is empty` warnings and a non-zero
+`kkp_empty_table_passthrough_total` during the first start only. The
+backend user needs `SELECT` on Keycloak's tables for this check, which it
+already has to serve Keycloak.
+
+The check runs on a separate backend connection (`application_name`
+`kkp-probe`, 5s overall timeout, `lock_timeout=1s`). Because a no-op over
+rows the statement was meant to change would silently skip a migration,
+the proxy refuses instead of applying the fallback:
+
+- to named prepared statements (Liquibase uses unnamed ones, and the
+  recommended `prepareThreshold=0` keeps Keycloak on unnamed ones too),
+  multi-statement simple queries, and statements with a `WITH` clause;
+- when the client's open transaction has already written the table with
+  a statement the proxy saw (writes made by functions or triggers are
+  invisible to it);
+- to an unqualified table when the proxy cannot tell how it resolves:
+  after `SET SCHEMA`, `SET ROLE`, `SET SESSION AUTHORIZATION`,
+  `SET LOCAL search_path`, or a `search_path` change inside a transaction;
+- at `Execute`, when the transaction the check ran in has ended, the
+  transaction has since written the table, or `search_path` has changed.
+
+Upgrading an existing Keycloak needs no special handling either, unless
+the database predates Keycloak 8 (runbook §7).
 
 ## Verification gate after deployment
 

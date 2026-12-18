@@ -94,6 +94,12 @@ These are exposed as Prometheus counters:
 
 - `kkp_decrypt_failures_total` > 0 — DEK divergence (rolled DEK that
   doesn't match column markers) or data corruption. Page-worthy.
+- `kkp_empty_table_passthrough_total` increase outside Keycloak's first
+  start — a refused PII write was forwarded because its target table was
+  empty. Expected only while Liquibase bootstraps an empty database.
+  The check runs as the backend user: row-level security that hides rows
+  from that user makes a populated table look empty, so do not enable RLS
+  on Keycloak's PII tables for the proxy's backend role.
 - `kkp_unrecognized_pii_sql_total` rate > 0 — a new SQL shape sneaked
   past the analyser; until the conformance corpus is regenerated, that
   query is passthrough → ciphertext to the client. Page-worthy.

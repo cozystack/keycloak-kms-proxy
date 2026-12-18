@@ -61,6 +61,9 @@ type Analysis struct {
 	// prefer FromTables, which lists them all. Table is retained for the write
 	// path and the conformance corpus.
 	Table string
+	// Schema qualifies Table for INSERT/UPDATE/DELETE when the statement
+	// names one; empty means the backend resolves Table through search_path.
+	Schema string
 	// FromTables lists every base relation the statement reads, with join
 	// trees, sub-selects and set-operation arms walked and CTE references
 	// resolved to their underlying relations; for INSERT/UPDATE/DELETE it is
@@ -148,7 +151,7 @@ func analyzeNode(node *pg.Node) *Analysis {
 }
 
 func analyzeInsert(ins *pg.InsertStmt) *Analysis {
-	a := &Analysis{Kind: KindInsert, Table: ins.GetRelation().GetRelname()}
+	a := &Analysis{Kind: KindInsert, Schema: ins.GetRelation().GetSchemaname(), Table: ins.GetRelation().GetRelname()}
 	a.FromTables = targetTables(a.Table)
 
 	var params []int
@@ -169,7 +172,7 @@ func analyzeInsert(ins *pg.InsertStmt) *Analysis {
 }
 
 func analyzeUpdate(upd *pg.UpdateStmt) *Analysis {
-	a := &Analysis{Kind: KindUpdate, Table: upd.GetRelation().GetRelname()}
+	a := &Analysis{Kind: KindUpdate, Schema: upd.GetRelation().GetSchemaname(), Table: upd.GetRelation().GetRelname()}
 	a.FromTables = targetTables(a.Table)
 	for _, t := range upd.GetTargetList() {
 		rt := t.GetResTarget()
@@ -303,7 +306,7 @@ func extendCTEScope(parent map[string]*pg.SelectStmt, wc *pg.WithClause) map[str
 }
 
 func analyzeDelete(del *pg.DeleteStmt) *Analysis {
-	a := &Analysis{Kind: KindDelete, Table: del.GetRelation().GetRelname()}
+	a := &Analysis{Kind: KindDelete, Schema: del.GetRelation().GetSchemaname(), Table: del.GetRelation().GetRelname()}
 	a.FromTables = targetTables(a.Table)
 	a.FilterColumns, a.LikeFilterColumns = whereColumns(del.GetWhereClause())
 	return a

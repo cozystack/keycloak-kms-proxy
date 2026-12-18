@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cozystack/keycloak-kms-proxy/internal/config"
+	"github.com/cozystack/keycloak-kms-proxy/internal/wire"
 )
 
 func testProxyConfig() *config.ProxyConfig {
@@ -92,5 +93,77 @@ func TestNewServerDerivesVerifier(t *testing.T) {
 	}
 	if _, ok := srv.upstreamVerifier("someone-else"); ok {
 		t.Error("verifier lookup accepted an unknown user")
+	}
+}
+
+func TestProbeTableEmptyFailsClosedWhenBackendUnreachable(t *testing.T) {
+	t.Parallel()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	cfg := testProxyConfig()
+	cfg.BackendAddr = addr
+	srv := &server{cfg: cfg}
+	empty, err := srv.probeTableEmpty(map[string]string{"user": cfg.BackendUser}, wire.TableRef{Table: "credential"})
+	if err == nil || empty {
+		t.Fatalf("probeTableEmpty = %v, %v; want an error", empty, err)
+	}
+}
+
+func TestProbeTableEmptyTimesOutOnSilentBackend(t *testing.T) {
+	t.Parallel()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, aerr := ln.Accept()
+			if aerr != nil {
+				return
+			}
+			t.Cleanup(func() { _ = c.Close() })
+		}
+	}()
+
+	cfg := testProxyConfig()
+	cfg.BackendAddr = ln.Addr().String()
+	srv := &server{cfg: cfg, probeTimeout: 200 * time.Millisecond}
+	start := time.Now()
+	_, err = srv.probeTableEmpty(map[string]string{"user": cfg.BackendUser}, wire.TableRef{Table: "credential"})
+	if err == nil {
+		t.Fatal("probeTableEmpty succeeded against a silent backend")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("probeTableEmpty took %v, want about the probe timeout", elapsed)
+	}
+}
+
+func TestProbeParams(t *testing.T) {
+	t.Parallel()
+
+	client := map[string]string{"user": "proxy", "database": "kc", "application_name": "PostgreSQL JDBC Driver"}
+	got := probeParams(client, wire.TableRef{Table: "credential", SearchPath: "kc"})
+	want := map[string]string{
+		"user": "proxy", "database": "kc", "application_name": "kkp-probe",
+		"lock_timeout": "1s", "statement_timeout": "3s", "search_path": "kc",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("probeParams = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("probeParams[%q] = %q, want %q", k, got[k], v)
+		}
+	}
+	if client["application_name"] != "PostgreSQL JDBC Driver" {
+		t.Error("probeParams modified the client parameters")
 	}
 }

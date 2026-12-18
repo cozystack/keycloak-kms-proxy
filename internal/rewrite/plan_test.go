@@ -81,8 +81,7 @@ func TestLenientPlannerPassesThroughLiteralPII(t *testing.T) {
 
 	// A Liquibase historical UPDATE writes CREDENTIAL.CREDENTIAL_DATA with a
 	// CONCAT() expression (no bound parameter). The strict planner refuses;
-	// the lenient planner passes it through (no encryption applied), as
-	// needed during the Keycloak bootstrap window.
+	// the lenient planner passes it through (no encryption applied).
 	sql := `UPDATE credential SET credential_data = 'literal-json', secret_data = 'literal-secret' WHERE type = 'password'`
 	a, err := Analyze(sql)
 	if err != nil {
@@ -208,5 +207,21 @@ func TestPlanAttributeLiteralValueFailsLoud(t *testing.T) {
 	_, err := NewPlanner(config.Default()).PlanWrite(a)
 	if !errors.Is(err, ErrUnencryptablePII) {
 		t.Fatalf("err=%v, want ErrUnencryptablePII", err)
+	}
+}
+
+func TestPlannerLenientCopy(t *testing.T) {
+	t.Parallel()
+
+	a, err := Analyze(`UPDATE credential SET credential_data = CONCAT('{', hash_iterations, '}') WHERE type = 'password'`)
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	strict := NewPlanner(config.Default())
+	if _, err := strict.Lenient().PlanWrite(a); err != nil {
+		t.Fatalf("Lenient().PlanWrite: %v", err)
+	}
+	if _, err := strict.PlanWrite(a); !errors.Is(err, ErrUnencryptablePII) {
+		t.Fatalf("strict planner after Lenient(): err=%v, want ErrUnencryptablePII", err)
 	}
 }

@@ -163,23 +163,58 @@ Kubernetes Secret). Losing both = the encrypted PII is gone, by design
 3. Document who holds custody of (1) and (2); split if the threat model
    requires it.
 
-## 7. KKP_LENIENT flip after Liquibase bootstrap
+## 7. Liquibase data migrations and KKP_LENIENT
 
-The shipped template sets `KKP_LENIENT=true`
-because the Keycloak Liquibase migration
-`jpa-changelog-8.0.0.xml::8.0.0-updating-credential-data` writes
-`CREDENTIAL.{SECRET_DATA,CREDENTIAL_DATA}` as `CONCAT` literals — not
-bound parameters — and the strict planner refuses to silently re-write
-literals. Once Keycloak is up:
+Some Keycloak Liquibase changesets compute PII columns in SQL instead of
+binding them, e.g.
+`jpa-changelog-8.0.0.xml::8.0.0-updating-credential-data-not-oracle-fixed`
+builds `CREDENTIAL.{SECRET_DATA,CREDENTIAL_DATA}` with `CONCAT(...)`. The
+strict planner cannot encrypt such a value and refuses the statement.
+
+**Fresh install — nothing to do.** When the strict planner refuses an
+`UPDATE` or `DELETE`, the proxy asks CNPG over a short-lived connection
+whether the target table has any rows. On an empty table it forwards the
+statement rewritten to match no rows, which stores nothing, and logs:
+
+```text
+kkp: WARN rewrite: PII value is not a bound parameter: CREDENTIAL.CREDENTIAL_DATA written as a literal; forwarding UPDATE as a no-op because public.credential is empty
+```
+
+and increments `kkp_empty_table_passthrough_total{table="CREDENTIAL"}`
+(`kkp_empty_table_probes_total{outcome}` counts every check). The
+operator guide's "Fresh install" section lists when the check is skipped.
+The decision comes from the database, so it holds with any number of
+proxy replicas. `KKP_LENIENT` stays `false`.
+
+**Migration over existing rows — manual.** If the table has rows, the
+statement is refused and Keycloak exits with `Failed to update database`.
+The proxy log names the table and points here:
+
+```text
+relay for <ip> ended: wire: prepare "": rewrite: PII value is not a bound parameter: CREDENTIAL.CREDENTIAL_DATA written as a literal; public.credential has rows; if this is a Keycloak database migration over existing rows, see docs/runbook.md §7 (KKP_LENIENT)
+```
+
+As of Keycloak 26.8.2 only the 8.0.0 changesets write PII columns this way,
+so this happens only when a database created before Keycloak 8 is upgraded
+through the proxy. Such a migration writes the computed values in
+plaintext, so run it leniently and encrypt afterwards:
 
 ```bash
+kubectl -n $NS set env deploy/kkp-proxy KKP_LENIENT=true
+kubectl -n $NS rollout status deploy/kkp-proxy --timeout=2m
+kubectl -n $NS rollout restart deploy/keycloak    # migration runs on start
+kubectl -n $NS rollout status deploy/keycloak --timeout=10m
 kubectl -n $NS set env deploy/kkp-proxy KKP_LENIENT=false
-kubectl -n $NS rollout restart deploy/kkp-proxy
+kubectl -n $NS rollout status deploy/kkp-proxy --timeout=2m
 kubectl -n $NS rollout restart deploy/keycloak
 ```
 
-Verification (production must run strict): the proxy log must not contain
-`prepare …: rewrite: PII value is not a bound parameter` after bootstrap.
+Then run `cmd/backfill encrypt-rows` as in
+`migration-existing-keycloak.md` to encrypt the rows the migration wrote.
+
+Verification (production must run strict): `KKP_LENIENT` is `false` on
+the proxy Deployment, and after Keycloak is up the proxy log contains no
+`PII value is not a bound parameter` lines.
 
 ## 8. Verifying that PII is actually encrypted
 

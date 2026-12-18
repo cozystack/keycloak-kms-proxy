@@ -30,6 +30,7 @@ type server struct {
 	verifier         wire.ScramVerifier
 	tlsConfig        *tls.Config
 	backendTLSConfig *tls.Config
+	probeTimeout     time.Duration
 
 	mu       sync.Mutex
 	listener net.Listener
@@ -79,12 +80,14 @@ func newServer(cfg *config.ProxyConfig, cipher *crypto.Cipher) (*server, error) 
 		planner:          planner,
 		verifier:         wire.MakeScramVerifier(cfg.UpstreamPassword, salt, scramIterations),
 		backendTLSConfig: backendTLS,
+		probeTimeout:     defaultProbeTimeout,
 	}, nil
 }
 
 const (
-	scramSaltLen    = 16
-	scramIterations = 4096
+	scramSaltLen        = 16
+	scramIterations     = 4096
+	defaultProbeTimeout = 5 * time.Second
 )
 
 // listen binds the proxy's listen address. When TLSCertFile/TLSKeyFile are
@@ -242,12 +245,48 @@ func (s *server) handle(clientConn net.Conn) {
 		return
 	}
 
+	backendParams := downstreamParams(params, s.cfg.BackendUser)
+	session.SetEmptyTableChecker(func(ref wire.TableRef) (bool, error) {
+		return s.probeTableEmpty(backendParams, ref)
+	})
+
 	if err := wire.Relay(session, backend, frontend); err != nil {
 		metricRelayEnded.WithLabelValues("error").Inc()
 		log.Printf("relay for %s ended: %v", clientConn.RemoteAddr(), err)
 		return
 	}
 	metricRelayEnded.WithLabelValues("ok").Inc()
+}
+
+// probeTableEmpty checks over a short-lived backend connection whether a table
+// has no committed rows. The answer comes from the database, so every proxy
+// replica reaches the same decision.
+func (s *server) probeTableEmpty(backendParams map[string]string, ref wire.TableRef) (bool, error) {
+	conn, err := wire.DialBackendTLSTimeout(s.cfg.BackendAddr, s.backendTLSConfig, s.probeTimeout)
+	if err != nil {
+		return false, fmt.Errorf("dial backend %s: %w", s.cfg.BackendAddr, err)
+	}
+	defer func() { _ = conn.Close() }()
+	scram := wire.NewScramClient(s.cfg.BackendUser, s.cfg.BackendPassword, nil)
+	return wire.ProbeTableEmpty(conn, probeParams(backendParams, ref), scram, ref.Schema, ref.Table)
+}
+
+// probeParams derives the probe's startup parameters from the client's, so an
+// unqualified table resolves as it does for the client. The timeouts keep a
+// probe that queues behind a lock held by the client's own transaction from
+// stalling that client.
+func probeParams(backendParams map[string]string, ref wire.TableRef) map[string]string {
+	params := make(map[string]string, len(backendParams)+4)
+	for k, v := range backendParams {
+		params[k] = v
+	}
+	params["application_name"] = "kkp-probe"
+	params["lock_timeout"] = "1s"
+	params["statement_timeout"] = "3s"
+	if ref.SearchPath != "" {
+		params["search_path"] = ref.SearchPath
+	}
+	return params
 }
 
 // connAdapter combines a read path (which may carry pushed-back startup bytes

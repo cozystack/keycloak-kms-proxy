@@ -124,7 +124,9 @@ func TestDialBackendTLS_BackendRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("DialBackendTLS accepted a backend that refused TLS")
 	}
-	<-done
+	if err := <-done; err != nil {
+		t.Errorf("fake backend: %v", err)
+	}
 }
 
 func TestDialBackendTLS_NilConfigPlaintext(t *testing.T) {
