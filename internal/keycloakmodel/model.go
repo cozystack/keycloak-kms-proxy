@@ -98,7 +98,7 @@ func Keycloak260() Model {
 	return Model{
 		Version: "26.0.0",
 		Entities: []Entity{
-			{Class: "UserEntity", Table: "USER_ENTITY", PIIColumns: []string{"USERNAME", "EMAIL", "FIRST_NAME", "LAST_NAME"}},
+			{Class: "UserEntity", Table: "USER_ENTITY", PIIColumns: []string{"USERNAME", "EMAIL", "EMAIL_CONSTRAINT", "FIRST_NAME", "LAST_NAME"}},
 			{Class: "UserAttributeEntity", Table: "USER_ATTRIBUTE", PIIColumns: []string{"VALUE", "LONG_VALUE"}},
 			{Class: "CredentialEntity", Table: "CREDENTIAL", PIIColumns: []string{"SECRET_DATA", "CREDENTIAL_DATA"}},
 			{Class: "FederatedIdentityEntity", Table: "FEDERATED_IDENTITY", PIIColumns: []string{"FEDERATED_USERNAME", "TOKEN"}},

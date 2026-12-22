@@ -19,12 +19,12 @@ Every encrypted value carries a self-describing `$KKP$<fmt>.<scheme>.<keyver>.<b
 
 | Column | Scheme | Notes |
 |---|---|---|
-| `USER_ENTITY.USERNAME` / `USER_ENTITY.EMAIL` | deterministic (AES-SIV) + lower-case | login by username/email keeps working |
+| `USER_ENTITY.USERNAME` / `USER_ENTITY.EMAIL` / `USER_ENTITY.EMAIL_CONSTRAINT` | deterministic (AES-SIV) + lower-case | login by username/email and the unique constraint on email keep working |
 | `USER_ENTITY.FIRST_NAME` / `USER_ENTITY.LAST_NAME` | non-deterministic (AES-GCM) | not searched |
 | `USER_ATTRIBUTE.VALUE` / `USER_ATTRIBUTE.LONG_VALUE` (when `NAME LIKE 'pii-%'`) | non-deterministic | `LONG_VALUE_HASH` is left untouched so Keycloak's blind-index search keeps working |
 | `CREDENTIAL.SECRET_DATA` / `CREDENTIAL.CREDENTIAL_DATA` | non-deterministic | defence-in-depth on top of password hashing |
 
-Set `KKP_FIELDS=disabled` for pure passthrough or `KKP_FIELDS=email-only` for just `USER_ENTITY.EMAIL`. Unknown values are rejected.
+Set `KKP_FIELDS=disabled` for pure passthrough or `KKP_FIELDS=email-only` for just `USER_ENTITY.EMAIL` and `USER_ENTITY.EMAIL_CONSTRAINT`. Unknown values are rejected.
 
 ## Build and run
 

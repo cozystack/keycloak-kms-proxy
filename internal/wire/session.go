@@ -407,7 +407,7 @@ func piiTouchedButNotPlanned(sql string, cols []string) bool {
 	}
 	for _, c := range cols {
 		switch strings.ToUpper(c) {
-		case "USERNAME", "EMAIL", "FIRST_NAME", "LAST_NAME",
+		case "USERNAME", "EMAIL", "EMAIL_CONSTRAINT", "FIRST_NAME", "LAST_NAME",
 			"SECRET_DATA", "CREDENTIAL_DATA", "VALUE", "LONG_VALUE",
 			"FEDERATED_USERNAME", "FEDERATED_USER_ID", "TOKEN":
 			return true

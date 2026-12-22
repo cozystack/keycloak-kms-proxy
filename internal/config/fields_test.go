@@ -18,6 +18,7 @@ func TestDefaultColumns(t *testing.T) {
 	}{
 		{TableUserEntity, "USERNAME", crypto.SchemeDeterministic, true},
 		{TableUserEntity, "EMAIL", crypto.SchemeDeterministic, true},
+		{TableUserEntity, "EMAIL_CONSTRAINT", crypto.SchemeDeterministic, true},
 		{TableUserEntity, "FIRST_NAME", crypto.SchemeNonDeterministic, false},
 		{TableUserEntity, "LAST_NAME", crypto.SchemeNonDeterministic, false},
 		{TableCredential, "SECRET_DATA", crypto.SchemeNonDeterministic, false},

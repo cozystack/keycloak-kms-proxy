@@ -7,8 +7,6 @@ import (
 	"os"
 	"strconv"
 	"time"
-
-	"github.com/cozystack/keycloak-kms-proxy/internal/crypto"
 )
 
 // kekBytes is the required KEK length for the static KMS (AES-256).
@@ -300,15 +298,9 @@ func selectFields(value string) (*FieldSet, error) {
 	case FieldsDisabled:
 		return New(), nil
 	case FieldsEmailOnly:
-		fs := New()
-		fs.SetColumn(TableUserEntity, "EMAIL", Rule{Scheme: crypto.SchemeDeterministic, LowercaseNormalize: true})
-		return fs, nil
+		return EmailOnly(""), nil
 	case FieldsEmailOnlyBlindIndex:
-		fs := New()
-		fs.SetColumn(TableUserEntity, "EMAIL", Rule{
-			Scheme: crypto.SchemeDeterministic, LowercaseNormalize: true, BlindIndex: "EMAIL_HASH",
-		})
-		return fs, nil
+		return EmailOnly("EMAIL_HASH"), nil
 	default:
 		return nil, fmt.Errorf("config: unknown %s value %q", envFields, value)
 	}

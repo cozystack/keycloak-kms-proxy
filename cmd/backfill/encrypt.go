@@ -82,15 +82,9 @@ func openCipherFromFile(k kms.KMS, path string) (*crypto.Cipher, error) {
 func selectFields(value string) (*config.FieldSet, error) {
 	switch value {
 	case "email-only":
-		fs := config.New()
-		fs.SetColumn(config.TableUserEntity, "EMAIL", config.Rule{Scheme: crypto.SchemeDeterministic, LowercaseNormalize: true})
-		return fs, nil
+		return config.EmailOnly(""), nil
 	case "email-only-blind-index":
-		fs := config.New()
-		fs.SetColumn(config.TableUserEntity, "EMAIL", config.Rule{
-			Scheme: crypto.SchemeDeterministic, LowercaseNormalize: true, BlindIndex: "EMAIL_HASH",
-		})
-		return fs, nil
+		return config.EmailOnly("EMAIL_HASH"), nil
 	case "default":
 		return config.Default(), nil
 	default:

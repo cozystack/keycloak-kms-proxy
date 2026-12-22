@@ -22,7 +22,7 @@ func TestEntitiesAndPIIColumns(t *testing.T) {
 		table string
 		cols  []string
 	}{
-		{"UserEntity", "USER_ENTITY", []string{"EMAIL", "FIRST_NAME", "LAST_NAME", "USERNAME"}},
+		{"UserEntity", "USER_ENTITY", []string{"EMAIL", "EMAIL_CONSTRAINT", "FIRST_NAME", "LAST_NAME", "USERNAME"}},
 		{"UserAttributeEntity", "USER_ATTRIBUTE", []string{"LONG_VALUE", "VALUE"}},
 		{"CredentialEntity", "CREDENTIAL", []string{"CREDENTIAL_DATA", "SECRET_DATA"}},
 		{"FederatedIdentityEntity", "FEDERATED_IDENTITY", []string{"FEDERATED_USERNAME", "TOKEN"}},

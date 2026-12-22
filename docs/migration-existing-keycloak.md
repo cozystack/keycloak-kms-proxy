@@ -115,6 +115,15 @@ kubectl -n $NS exec kc-db-1 -c postgres -- psql -U postgres -d keycloak -At -c \
 ```
 
 You want column 1 > 0 and column 2 = 0 (no leftover plaintext email).
+Run the same query with `email_constraint` in place of `email`.
+
+### Upgrading a proxy that is already encrypting
+
+A release that adds a column to the default field set encrypts it on new
+writes only. Rows written before keep the old value until Keycloak updates
+them, and the proxy reads both. Run `encrypt-rows` once after such an
+upgrade, with the same DEK set the proxy uses; it skips values that are
+already encrypted. `USER_ENTITY.EMAIL_CONSTRAINT` was added this way.
 
 ## Step 5 — Repoint Keycloak
 
