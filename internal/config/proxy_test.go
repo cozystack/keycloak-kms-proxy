@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+
+	"github.com/cozystack/keycloak-kms-proxy/internal/crypto"
 )
 
 func validProxyConfig() *ProxyConfig {
@@ -173,6 +175,28 @@ func TestLoadProxyConfigFieldsEmailOnly(t *testing.T) {
 	}
 	if _, ok := cfg.Fields.ColumnRule(TableUserEntity, "USERNAME"); ok {
 		t.Error("USERNAME unexpectedly encrypted in email-only mode")
+	}
+}
+
+func TestEmailFieldSetsCoverEmailConstraint(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"", FieldsEmailOnly, FieldsEmailOnlyBlindIndex} {
+		fs, err := selectFields(value)
+		if err != nil {
+			t.Fatalf("selectFields(%q): %v", value, err)
+		}
+		rule, ok := fs.ColumnRule(TableUserEntity, "EMAIL_CONSTRAINT")
+		if !ok {
+			t.Errorf("KKP_FIELDS=%q: EMAIL_CONSTRAINT not covered", value)
+			continue
+		}
+		if rule.Scheme != crypto.SchemeDeterministic || !rule.LowercaseNormalize {
+			t.Errorf("KKP_FIELDS=%q: EMAIL_CONSTRAINT rule = %+v, want deterministic and lower-cased", value, rule)
+		}
+		if rule.BlindIndex != "" {
+			t.Errorf("KKP_FIELDS=%q: EMAIL_CONSTRAINT must not claim the EMAIL hash column", value)
+		}
 	}
 }
 

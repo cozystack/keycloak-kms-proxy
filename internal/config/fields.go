@@ -149,8 +149,27 @@ func (fs *FieldSet) AttributePolicyFor(table string) (AttributePolicy, bool) {
 	}, true
 }
 
+// ColumnEmailConstraint is the USER_ENTITY column Keycloak keeps unique per
+// realm. It repeats EMAIL when the realm forbids duplicate emails and holds a
+// random id otherwise, so every field set that covers EMAIL covers it too.
+// The scheme has to be deterministic for the unique constraint to keep working.
+const ColumnEmailConstraint = "EMAIL_CONSTRAINT"
+
+// EmailOnly returns the field set that covers just the user's email. A
+// non-empty blindIndex names the shadow hash column for EMAIL.
+func EmailOnly(blindIndex string) *FieldSet {
+	fs := New()
+	fs.SetColumn(TableUserEntity, "EMAIL", Rule{
+		Scheme: crypto.SchemeDeterministic, LowercaseNormalize: true, BlindIndex: blindIndex,
+	})
+	fs.SetColumn(TableUserEntity, ColumnEmailConstraint, Rule{
+		Scheme: crypto.SchemeDeterministic, LowercaseNormalize: true,
+	})
+	return fs
+}
+
 // Default returns the built-in MLukman-compatible field set:
-// username/email (deterministic, lower-cased), first/last name
+// username/email/email constraint (deterministic, lower-cased), first/last name
 // (non-deterministic), pii- user attributes (non-deterministic), and the
 // CREDENTIAL secret columns (non-deterministic, defense-in-depth).
 func Default() *FieldSet {
@@ -160,6 +179,7 @@ func Default() *FieldSet {
 	fs := New()
 	fs.SetColumn(TableUserEntity, "USERNAME", det)
 	fs.SetColumn(TableUserEntity, "EMAIL", det)
+	fs.SetColumn(TableUserEntity, ColumnEmailConstraint, det)
 	fs.SetColumn(TableUserEntity, "FIRST_NAME", nondet)
 	fs.SetColumn(TableUserEntity, "LAST_NAME", nondet)
 	// CREDENTIAL.{SECRET_DATA,CREDENTIAL_DATA} (re-enabled

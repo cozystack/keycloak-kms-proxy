@@ -47,6 +47,39 @@ func TestEncryptBindEncryptsEmail(t *testing.T) {
 	}
 }
 
+func TestEncryptBindEmailConstraintRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	s := newEncryptingSession(t)
+	if err := s.OnParse(&pgproto3.Parse{Name: "upd", Query: "update USER_ENTITY set EMAIL=$1,EMAIL_CONSTRAINT=$2 where ID=$3"}); err != nil {
+		t.Fatalf("OnParse: %v", err)
+	}
+	bind := func() [][]byte {
+		b := &pgproto3.Bind{PreparedStatement: "upd", Parameters: [][]byte{
+			[]byte("alice@example.com"), []byte("alice@example.com"), []byte("uuid-1"),
+		}}
+		if err := s.EncryptBind(b); err != nil {
+			t.Fatalf("EncryptBind: %v", err)
+		}
+		return b.Parameters
+	}
+	first, second := bind(), bind()
+	if !strings.HasPrefix(string(first[1]), "$KKP$") {
+		t.Fatalf("EMAIL_CONSTRAINT param not encrypted: %q", first[1])
+	}
+	// The unique constraint only works if equal values stay equal.
+	if string(first[1]) != string(second[1]) {
+		t.Fatalf("equal values encrypted differently: %q, %q", first[1], second[1])
+	}
+	got, err := s.cipher.Decrypt(string(first[1]), rewrite.AAD("USER_ENTITY", "EMAIL_CONSTRAINT"))
+	if err != nil {
+		t.Fatalf("Decrypt: %v", err)
+	}
+	if string(got) != "alice@example.com" {
+		t.Fatalf("decrypted = %q", got)
+	}
+}
+
 func TestEncryptBindDeterministicSearchMatchesStored(t *testing.T) {
 	t.Parallel()
 
